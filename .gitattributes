@@ -1,0 +1,13 @@
+# Store text files with LF line endings in git, whatever the OS.
+# Stops Windows (CRLF) from making every line look changed in diffs.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF so PowerShell/cmd are happy.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+
+# Never try to diff or merge these as text.
+*.duckdb binary
+*.parquet binary
+*.png binary
+*.pdf binary

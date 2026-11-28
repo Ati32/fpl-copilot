@@ -1,0 +1,42 @@
+# Project settings file: name, Python version, libraries, and tool settings.
+# Edit dependencies with `uv add <pkg>` / `uv add --dev <pkg>` rather than by hand;
+# uv then updates uv.lock (the exact versions installed).
+
+[project]
+name = "fpl-copilot"
+version = "0.1.0"
+description = "Personal FPL assistant: squad view, points predictions, transfer and captain suggestions."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "duckdb>=1.1",     # single-file analytics database
+    "pandas>=2.2",     # tables in Python; also what Streamlit displays
+    "requests>=2.32",  # HTTP calls to the FPL API
+    "streamlit>=1.40", # the web app
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.8",   # style checker + formatter
+    "pytest>=8",   # tests
+]
+
+# Makes src/fpl_copilot installable, so `import fpl_copilot` works in the app,
+# the tests and notebooks alike.
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+extend-exclude = ["ati_fpl_analysis"]  # earlier notebooks: reference only, not linted
+
+[tool.ruff.lint]
+# E/F: style + real errors, I: import order, B: likely bugs,
+# UP: modern syntax, SIM: simpler code, N: naming
+select = ["E", "F", "I", "B", "UP", "SIM", "N"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

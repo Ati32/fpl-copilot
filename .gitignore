@@ -1,0 +1,56 @@
+# .gitignore for a solo Python data project (uv/venv, DuckDB, Streamlit, notebooks)
+# Rule: if code can regenerate it, it's big, or it's secret, it doesn't go in git.
+
+# --- Secrets: never commit. Commit .env.example with fake values instead.
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# --- Python environment and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# --- Data: keep the folder, ignore its contents
+data/*
+!data/.gitkeep
+*.duckdb
+*.duckdb.wal
+*.db
+*.parquet
+*.csv.gz
+
+# --- Model artefacts and experiment tracking
+models/*
+!models/.gitkeep
+*.joblib
+*.pkl
+mlruns/
+mlartifacts/
+
+# --- Notebooks: commit the .ipynb (outputs cleared), not checkpoints
+.ipynb_checkpoints/
+
+# --- Logs and OS/editor clutter
+logs/
+*.log
+Thumbs.db
+Desktop.ini
+.DS_Store
+.vscode/*
+!.vscode/settings.json
+.idea/
+
+# --- Project-specific
+# Earlier notebooks + a 670 MB .venv: kept on disk, never in git (decision 2026-11-21)
+ati_fpl_analysis/

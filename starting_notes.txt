@@ -1,0 +1,10 @@
+A few of my personal suggestions and asks for how to build this project:
+	- Since my goal here is to learn, ensure that each step is properly explained with easy to understand language - don't use super technical lingo especially when it comes to software engineering
+	- Also make sure that the code is well-documented, so when I'm manually reviewing, I can understand it without asking too many follow-up questions 
+	- The final app should be only ran on demand - so whenever I click "Update recommendations" or something like that
+		- it could be that I don't use it for a week or two, and I don't want to generate needless cost in those weeks
+	- While revising the way we collect data please review what is in the ati_fpl_analysis folder:
+		- This contains previous data exports and initial player points prediction done using the exact API that was suggested
+		- This also implies that we can get historical data from the API, and we don't need the community source
+	- I'd like to use my personal github, so always check that I'm not on a Game Lounge related instance before creating branches, pushing, etc.
+	
