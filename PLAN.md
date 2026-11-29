@@ -154,8 +154,10 @@ something visible in the app.
 **Progress (2026-11-29):** Phase 0 done. Phase 1 started on branch
 `phase-1-data`: the python-testing sub-skill is built, and step (a), the
 historical load, is done (`history.py`, 253,509 rows across 10 seasons,
-validated). Next: (b) current-season rows from the API in the same
-schema, then (c)–(e).
+validated). Step (b) is done: `current_season.py` loads this season into
+`current_gw` with the same columns, and the `all_gw` view stacks both.
+The load is skipped when no new match has finished. Next: (c) dated
+snapshots, (d) the feature table, (e) its tests.
 
 **Build each sub-skill just before its phase.** This spreads the cost at
 about €1–1.5 per course, following the recipe in `ai_engineering_skill/`.

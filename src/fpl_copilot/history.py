@@ -285,7 +285,23 @@ def load_history(
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with duckdb.connect(str(db_path)) as con:
         replace_table(con, "history_gw", history)
+        refresh_all_gw_view(con)
     return history
+
+
+def refresh_all_gw_view(con: duckdb.DuckDBPyConnection) -> None:
+    """(Re)create the view `all_gw`: past seasons and the current season stacked.
+
+    A view is a saved query, not a copy of the data, so it is always up to
+    date with both tables. Models and features read from `all_gw`.
+    Only the tables that exist so far are included.
+    """
+    query = "SELECT table_name FROM information_schema.tables"
+    existing = {row[0] for row in con.execute(query).fetchall()}
+    parts = [f"SELECT * FROM {t}" for t in ("history_gw", "current_gw") if t in existing]
+    if parts:
+        # BY NAME matches columns by name, not position, so column order can't mix them up.
+        con.execute("CREATE OR REPLACE VIEW all_gw AS " + " UNION ALL BY NAME ".join(parts))
 
 
 if __name__ == "__main__":
