@@ -39,4 +39,7 @@ select = ["E", "F", "I", "B", "UP", "SIM", "N"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+# By default run only the fast, offline tests. `uv run pytest -m online`
+# runs the few that check the real data sources still look as expected.
+addopts = "-q -m 'not online'"
+markers = ["online: needs the internet (real FPL API or GitHub)"]

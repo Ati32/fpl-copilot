@@ -15,10 +15,14 @@ uv run streamlit run app.py      # open the app, then press "Update data"
 
 Refresh from the terminal instead: `uv run python -m fpl_copilot.ingest`
 
+Load past seasons (once; about 1–2 minutes the first time, then read from
+`data/raw/vaastav/`): `uv run python -m fpl_copilot.history`
+
 ## Develop
 
 ```powershell
 uv run pytest                    # tests (no internet needed)
+uv run pytest -m online          # the few tests that check the real data sources
 uv run ruff check --fix .        # style and likely-bug check
 uv run ruff format .             # auto-format
 ```
@@ -31,6 +35,7 @@ uv run ruff format .             # auto-format
 | `src/fpl_copilot/config.py` | settings: team ID, DB path, API address |
 | `src/fpl_copilot/fpl_api.py` | the one place that calls the FPL API |
 | `src/fpl_copilot/ingest.py` | API → DuckDB (`data/fpl.duckdb`) |
+| `src/fpl_copilot/history.py` | past seasons (vaastav GitHub repo) → DuckDB `history_gw` |
 | `src/fpl_copilot/queries.py` | SQL the app reads with |
 | `tests/` | pytest tests |
 | `data/` | the database (not in git) |
@@ -42,3 +47,7 @@ uv run ruff format .             # auto-format
 refresh); `my_picks`, `my_gameweek` (one set per gameweek, kept);
 `refresh_log` (one row per refresh). Money columns are in tenths of a
 million (`now_cost` 105 = £10.5m).
+
+`history_gw`: one row per player per match, 2016-17 to 2025-26 (about
+250k rows), key (season, code, fixture). Stats a season didn't record are
+NULL: xG from 2022-23, DefCon from 2025-26. Here `price` is already in £m (5.5).
