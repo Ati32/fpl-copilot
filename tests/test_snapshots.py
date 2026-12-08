@@ -109,6 +109,24 @@ def test_same_day_replaces_new_day_appends():
     assert rows == [(date(2026, 12, 7), 56), (date(2026, 12, 8), 57)]
 
 
+def test_deadline_day_keeps_before_and_after_snapshots():
+    con = duckdb.connect()
+    before = snapshot_frame(
+        [player(10, status="d")], PLAYER_SCHEMA, season="2026-27", fetched_at=MONDAY, gameweek=15
+    )
+    after = snapshot_frame(
+        [player(10, status="i")],
+        PLAYER_SCHEMA,
+        season="2026-27",
+        fetched_at=MONDAY + timedelta(hours=8),
+        gameweek=16,
+    )
+    save_snapshot(con, "player_snapshots", before)
+    save_snapshot(con, "player_snapshots", after)
+    rows = con.execute("SELECT gameweek, status FROM player_snapshots ORDER BY gameweek").fetchall()
+    assert rows == [(15, "d"), (16, "i")]
+
+
 def test_unexpected_value_becomes_null_instead_of_failing():
     con = duckdb.connect()
     save_snapshot(con, "player_snapshots", snapshot_for([player(10, now_cost="n/a")]))

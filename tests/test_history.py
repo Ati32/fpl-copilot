@@ -148,6 +148,27 @@ def test_clean_season_old_format(old_gw, players_raw, team_names):
     assert out["defensive_contribution"].isna().all()
 
 
+def test_clean_season_old_format_reads_team_from_the_fixture(players_raw, team_names):
+    """Players who later moved clubs: players_raw has their END-of-season team.
+
+    Fixture 7 is Arsenal (home) v Everton. Element 10 played for Arsenal here
+    but is at Everton by season end; element 20 the other way round.
+    """
+    gw = pd.DataFrame(
+        {
+            "element": [10, 20], "GW": [5, 5], "fixture": [7, 7],
+            "kickoff_time": ["2019-09-14T14:00:00Z"] * 2,
+            "opponent_team": [2, 1], "was_home": [True, False],
+            "team_h_score": [1, 1], "team_a_score": [0, 0],
+            "minutes": [90, 90], "total_points": [6, 1], "value": [55, 80],
+        }
+    )  # fmt: skip
+    out = clean_season(gw, players_raw, team_names, "2019-20").set_index("code")
+    assert out.loc[1010, "team"] == "Arsenal"  # players_raw says Everton (team 2)
+    assert out.loc[2020, "team"] == "Everton"  # players_raw says Arsenal (team 1)
+    assert (out["team"] != out["opponent"]).all()
+
+
 def test_clean_season_new_format(new_gw, players_raw, team_names):
     out = clean_season(new_gw, players_raw, team_names, "2025-26")
     row = out.iloc[0]

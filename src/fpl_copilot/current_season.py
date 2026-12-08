@@ -115,6 +115,34 @@ def last_loaded_fixture_count(con: duckdb.DuckDBPyConnection, season: str) -> in
     return None if row is None else int(row[0])
 
 
+def check_season_rollover(con: duckdb.DuckDBPyConnection, season: str) -> None:
+    """Stop if `current_gw` holds a season that isn't in `history_gw` yet.
+
+    `current_gw` is replaced on every load. When a new season starts, that
+    would silently drop the season that just ended, unless it has already
+    been loaded into `history_gw` from the vaastav repo.
+
+    Raises:
+        RuntimeError: with what to do, if the old season would be lost.
+    """
+    query = "SELECT table_name FROM information_schema.tables"
+    tables = {row[0] for row in con.execute(query).fetchall()}
+    if "current_gw" not in tables:
+        return
+    old = {row[0] for row in con.execute("SELECT DISTINCT season FROM current_gw").fetchall()}
+    archived: set[str] = set()
+    if "history_gw" in tables:
+        query = "SELECT DISTINCT season FROM history_gw"
+        archived = {row[0] for row in con.execute(query).fetchall()}
+    at_risk = sorted(old - {season} - archived)
+    if at_risk:
+        raise RuntimeError(
+            f"Loading {season} would drop {', '.join(at_risk)} from the database. "
+            "First add the finished season to HISTORY_SEASONS in history.py and run "
+            "`uv run python -m fpl_copilot.history` (once vaastav has published it)."
+        )
+
+
 def load_current_season(
     db_path: Path | None = None,
     fetch: Callable[[str], Any] = get_json,
@@ -137,6 +165,7 @@ def load_current_season(
     n_finished = len(finished_fixture_ids(fixtures))
 
     with duckdb.connect(str(db_path)) as con:
+        check_season_rollover(con, season)
         previous = last_loaded_fixture_count(con, season)
     if not force and previous == n_finished:
         log.info("No new finished matches since the last load (%s); skipping.", n_finished)

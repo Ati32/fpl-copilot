@@ -20,9 +20,12 @@ Why this matters later:
   "predicted vs actual" page.
 
 Design choices, in plain words:
-- At most one snapshot per day. Prices change at most once a day (overnight
-  UK time), so a second refresh on the same day REPLACES that day's rows
-  instead of adding duplicates. The date is the UTC date of the refresh.
+- At most one snapshot per day and gameweek. Prices change at most once a
+  day (overnight UK time), so a second refresh on the same day REPLACES that
+  day's rows instead of adding duplicates. The date is the UTC date of the
+  refresh. On deadline day the current gameweek changes at the deadline, so
+  a refresh before it and one after it are BOTH kept: the pre-deadline
+  injury flags and news are exactly what the models will need.
 - Fixed column list and types. The API sometimes sends a column that is
   empty for everyone (e.g. team `strength`). If we let DuckDB guess types
   from the data, an all-empty column would get type NULL and break every
@@ -146,7 +149,7 @@ def create_snapshot_table(
 
 
 def save_snapshot(con: duckdb.DuckDBPyConnection, name: str, df: pd.DataFrame) -> None:
-    """Save one day's snapshot into table `name`, replacing that day's earlier rows.
+    """Save a snapshot into table `name`, replacing earlier rows of the same day and gameweek.
 
     Every value is converted to the column's type from SNAPSHOT_TABLES with
     TRY_CAST: a value that can't be converted (e.g. text where a number was
@@ -155,15 +158,21 @@ def save_snapshot(con: duckdb.DuckDBPyConnection, name: str, df: pd.DataFrame) -
     Args:
         con: open DuckDB connection (the caller handles the transaction).
         name: a key of SNAPSHOT_TABLES.
-        df: from `snapshot_frame`, all rows for one (season, snapshot_date).
+        df: from `snapshot_frame`, all rows for one (season, snapshot_date, gameweek).
     """
     schema = SNAPSHOT_TABLES[name]
     create_snapshot_table(con, name, schema)
     season = str(df["season"].iloc[0])
     day = df["snapshot_date"].iloc[0]
+    gameweek = df["gameweek"].iloc[0]
+    gameweek = None if pd.isna(gameweek) else int(gameweek)
     casts = ", ".join(f"TRY_CAST({col} AS {sql_type}) AS {col}" for col, sql_type in schema)
     con.register("incoming", df)
-    con.execute(f"DELETE FROM {name} WHERE season = ? AND snapshot_date = ?", [season, day])
+    con.execute(
+        f"DELETE FROM {name} WHERE season = ? AND snapshot_date = ? "
+        "AND gameweek IS NOT DISTINCT FROM ?",  # also matches NULL = NULL (pre-season)
+        [season, day, gameweek],
+    )
     con.execute(f"INSERT INTO {name} BY NAME SELECT {casts} FROM incoming")
     con.unregister("incoming")
 

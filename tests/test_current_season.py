@@ -136,10 +136,26 @@ def test_all_gw_view_stacks_history_and_current(tmp_path, fake_fetch):
     load_current_season(db_path=db_path, fetch=fake_fetch)
     with duckdb.connect(str(db_path)) as con:
         # Pretend last season looked the same, then reload so the view includes both.
-        past = con.execute("SELECT * FROM current_gw").df().assign(season="2025-26")
+        past = con.execute("SELECT * FROM current_gw").df()
+        past = past.assign(season="2025-26", season_start=2025, gw=38)  # last season's final GW
         replace_table(con, "history_gw", past)
     load_current_season(db_path=db_path, fetch=fake_fetch, force=True)
 
     with duckdb.connect(str(db_path)) as con:
         counts = dict(con.execute("SELECT season, count(*) FROM all_gw GROUP BY 1").fetchall())
+        features = dict(con.execute("SELECT season, count(*) FROM features GROUP BY 1").fetchall())
+        carried = con.execute(
+            "SELECT x_l5_matches FROM features WHERE season = '2026-27' AND code = 1010"
+        ).fetchone()[0]
     assert counts == {"2025-26": 2, "2026-27": 2}
+    assert features == counts  # features rebuilt over both seasons
+    assert carried == 1  # GW1 of the new season sees the end of the last one
+
+
+def test_new_season_refuses_to_drop_the_previous_one(tmp_path, fake_fetch):
+    db_path = tmp_path / "test.duckdb"
+    load_current_season(db_path=db_path, fetch=fake_fetch)
+    with duckdb.connect(str(db_path)) as con:  # pretend the loaded season was last year's
+        con.execute("UPDATE current_gw SET season = '2025-26'")
+    with pytest.raises(RuntimeError, match="2025-26"):
+        load_current_season(db_path=db_path, fetch=fake_fetch, force=True)

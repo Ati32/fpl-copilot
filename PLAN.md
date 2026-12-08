@@ -187,6 +187,28 @@ Ideas parked for Phase 2: previous-season per-90 as a separate feature,
 shrinking per-90 rates for low-minute players instead of NULL, and
 prediction rows for upcoming fixtures (Phase 3).
 
+**Phase 1 review (2026-12-08).** 45 tests pass, coverage 84% (Phase 1
+modules 87-100%), the online source check passes, and no data or secrets
+are in git. An independent code review found one serious bug, now fixed:
+- *Fixed:* before 2020-21 a player's team came from players_raw, which
+  holds the team at season END. Players who moved in January were put in
+  their new club for earlier matches, so 2016-17 to 2019-20 had up to 58
+  "matches" per team instead of 38, and team/opponent features were wrong
+  for those seasons. The team is now read from the fixture itself; every
+  season has 38 matches per team.
+- *Fixed:* a new season would have silently replaced the old one in
+  `current_gw`. The load now stops with instructions if the finished season
+  isn't in `history_gw` yet (next due: August 2027).
+- *Fixed:* a refresh after a deadline overwrote that day's pre-deadline
+  snapshot. Snapshots are now one per day *and* gameweek.
+- *Fixed:* reloading history now rebuilds `features` too.
+- *Parked:* FPL's after-the-fact corrections (bonus, assists) are only
+  picked up at the next load with a new finished match (`--force` works
+  meanwhile). Prediction rows for upcoming fixtures, including a correct
+  double-gameweek count mid-gameweek, come in Phase 3. Team names differ
+  between vaastav and the API for some promoted clubs ("Hull" vs "Hull
+  City"); harmless while those seasons aren't back to back.
+
 **Build each sub-skill just before its phase.** This spreads the cost at
 about €1–1.5 per course, following the recipe in `ai_engineering_skill/`.
 

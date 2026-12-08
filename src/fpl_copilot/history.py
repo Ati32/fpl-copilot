@@ -22,9 +22,12 @@ Design choices, in plain words:
   the per-season ID and is kept only for reference.
 - Position always comes from players_raw (FPL positions don't change during
   a season). Team comes from the weekly file when it has one (2020-21 on).
-  Before that we use players_raw's team, which is the player's team at
-  season end: for the few players who moved clubs mid-season, earlier
-  rows get the wrong team. Known limitation, accepted for now.
+  Before that it is worked out from the match itself (`fixture_team_ids`):
+  the home side is whoever the away players faced, and the other way round.
+  players_raw's team can't be used: it is the team at season END, so a
+  player who moved in January would be put in his new club for matches he
+  played for the old one. That created fake team-matches (found in the
+  Phase 1 review, 2026-12-08).
 - Assistant-manager rows (2024-25 "position 5") are dropped: not players.
 - Defensive stats from 2016-17 to 2018-19 are kept as they are, but the
   DefCon model trains on 2025-26 onwards only (decision 2026-11-29).
@@ -43,6 +46,7 @@ import duckdb
 import pandas as pd
 
 from fpl_copilot.config import settings
+from fpl_copilot.features import build_features
 from fpl_copilot.fpl_api import get_text
 from fpl_copilot.ingest import replace_table
 
@@ -134,6 +138,36 @@ def drop_duplicate_appearances(df: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def fixture_team_ids(df: pd.DataFrame) -> pd.Series:
+    """Each row's own team ID, read from the fixture rather than from players_raw.
+
+    In one fixture the away players all list the home team as `opponent_team`,
+    and the home players list the away team. So a home player's team is the
+    away players' opponent, and vice versa. The most common value is used,
+    in case of a stray bad row.
+
+    Expects columns `fixture`, `was_home` (bool) and `opponent_team`.
+
+    Returns:
+        Team IDs aligned with `df`. NULL where the fixture has no rows for
+        the other side (then the caller falls back to players_raw).
+    """
+    sides = (
+        df.groupby(["fixture", "was_home"])["opponent_team"]
+        .agg(lambda s: s.mode().iloc[0])
+        .unstack("was_home")
+    )
+    home_team = sides.get(False)  # what the away players faced = the home team
+    away_team = sides.get(True)
+    home_ids = df["fixture"].map(home_team) if home_team is not None else pd.NA
+    away_ids = df["fixture"].map(away_team) if away_team is not None else pd.NA
+    return pd.Series(
+        pd.Series(home_ids, index=df.index).where(df["was_home"], away_ids),
+        index=df.index,
+        dtype="Int64",
+    )
+
+
 def clean_season(
     gw: pd.DataFrame, players_raw: pd.DataFrame, team_names: pd.DataFrame, season: str
 ) -> pd.DataFrame:
@@ -164,15 +198,17 @@ def clean_season(
     df["position"] = df["element_type"].map(POSITIONS)
     df["player_name"] = df["first_name"].str.cat(df["second_name"], sep=" ")
 
-    # Team names: the weekly file has them from 2020-21; before that, map ids.
+    # Team names: the weekly file has them from 2020-21; before that, read the
+    # team from the fixture (see fixture_team_ids) and map ids to names.
+    home = df["was_home"].astype(bool)
+    df["was_home"] = home
     names = team_names.loc[team_names["season"] == season].set_index("team")["team_name"]
     if "team" not in df:
-        df["team"] = df["raw_team_id"].map(names)
+        team_id = fixture_team_ids(df).fillna(df["raw_team_id"])
+        df["team"] = team_id.map(names)
     df["opponent"] = df["opponent_team"].map(names)
 
     # Score from the player's point of view.
-    home = df["was_home"].astype(bool)
-    df["was_home"] = home
     df["team_score"] = df["team_h_score"].where(home, df["team_a_score"])
     df["opponent_score"] = df["team_a_score"].where(home, df["team_h_score"])
 
@@ -283,9 +319,13 @@ def load_history(
     validate_history(history)  # stop before writing if the contract is broken
 
     db_path.parent.mkdir(parents=True, exist_ok=True)
+    # Table, view and feature table together: all of it is saved, or none of it.
     with duckdb.connect(str(db_path)) as con:
+        con.begin()
         replace_table(con, "history_gw", history)
         refresh_all_gw_view(con)
+        build_features(con)  # features depend on history, so rebuild them too
+        con.commit()
     return history
 
 
