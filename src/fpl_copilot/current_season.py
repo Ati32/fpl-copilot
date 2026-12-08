@@ -42,22 +42,13 @@ import pandas as pd
 from fpl_copilot.config import settings
 from fpl_copilot.fpl_api import get_json
 from fpl_copilot.history import clean_season, refresh_all_gw_view, validate_history
-from fpl_copilot.ingest import replace_table
+from fpl_copilot.ingest import replace_table, season_label
 
 log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Pure helpers (tested in tests/test_current_season.py)
 # ---------------------------------------------------------------------------
-
-
-def season_label(events: list[dict[str, Any]]) -> str:
-    """Return the season label from the gameweek calendar, e.g. '2026-27'.
-
-    The first gameweek's deadline is in August of the season's start year.
-    """
-    year = int(events[0]["deadline_time"][:4])
-    return f"{year}-{(year + 1) % 100:02d}"
 
 
 def finished_fixture_ids(fixtures: list[dict[str, Any]]) -> set[int]:

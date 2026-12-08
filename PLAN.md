@@ -156,8 +156,19 @@ something visible in the app.
 historical load, is done (`history.py`, 253,509 rows across 10 seasons,
 validated). Step (b) is done: `current_season.py` loads this season into
 `current_gw` with the same columns, and the `all_gw` view stacks both.
-The load is skipped when no new match has finished. Next: (c) dated
-snapshots, (d) the feature table, (e) its tests.
+The load is skipped when no new match has finished.
+
+**Progress (2026-12-08):** Step (c) is done: `snapshots.py` adds
+`player_snapshots` (price, ownership, transfers, availability and news,
+form, FPL's `ep_next`, set-piece order) and `team_snapshots` (FPL strength
+ratings). They are keyed on (season, snapshot_date) with one snapshot per
+UTC day, and saved by every "Update data" refresh in the same transaction,
+so no extra API calls. The first snapshot was taken 2026-12-08 (GW14, 679
+players); there is no history before that date. Finding for step (d): in
+2026-27 the API sends `strength_attack/defence_*` as 0 and
+`strength_overall_*` only on a 1-5 scale, so the feature table should get
+team and opponent strength from our own results and xG, not from FPL's
+ratings. Next: (d) the feature table, (e) its tests.
 
 **Build each sub-skill just before its phase.** This spreads the cost at
 about €1–1.5 per course, following the recipe in `ai_engineering_skill/`.
