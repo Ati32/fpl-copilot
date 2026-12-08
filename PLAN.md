@@ -168,7 +168,24 @@ players); there is no history before that date. Finding for step (d): in
 2026-27 the API sends `strength_attack/defence_*` as 0 and
 `strength_overall_*` only on a 1-5 scale, so the feature table should get
 team and opponent strength from our own results and xG, not from FPL's
-ratings. Next: (d) the feature table, (e) its tests.
+ratings.
+
+**Progress (2026-12-08, later):** Step (d) is done: `features.py` builds
+`features` (260,745 rows, one per player-match, 48 `x_` features plus
+`y_` targets per scoring component). Rolling windows count gameweeks,
+not matches, and stop one gameweek short, so double-gameweek matches
+never see each other. They run on one continuous gameweek scale across
+seasons. Families: player volume and points (last 5 and 10 gameweeks),
+per-90 rates (NULL under 90 minutes), DefCon and clean-sheet rates per
+60-minute match, and team/opponent goals and xG for and against over the
+last 10 gameweeks. The table is rebuilt after every current-season load.
+First checks (2023-24 on, Spearman): last-5 points vs points 0.69;
+attackers' xG per 90 vs goals 0.24 against goals per 90 0.18;
+DefCon hit rate 0.27. Tests for (c) and (d) are written (42 pass), so
+step (e) shrinks to the end-of-phase review: tag `phase-1-done`.
+Ideas parked for Phase 2: previous-season per-90 as a separate feature,
+shrinking per-90 rates for low-minute players instead of NULL, and
+prediction rows for upcoming fixtures (Phase 3).
 
 **Build each sub-skill just before its phase.** This spreads the cost at
 about €1–1.5 per course, following the recipe in `ai_engineering_skill/`.

@@ -19,6 +19,7 @@ Design choices, in plain words:
 - The weekly team comes from the fixture (home side if `was_home`, else
   away side), so players who moved club mid-season get the right team on
   every row. Better than the pre-2020 history, which uses end-of-season team.
+- After a load the `features` table is rebuilt too (features.py, ~5 s).
 - Everything is downloaded first and written at the end, so a network
   failure half-way leaves the database exactly as it was.
 
@@ -40,6 +41,7 @@ import duckdb
 import pandas as pd
 
 from fpl_copilot.config import settings
+from fpl_copilot.features import build_features
 from fpl_copilot.fpl_api import get_json
 from fpl_copilot.history import clean_season, refresh_all_gw_view, validate_history
 from fpl_copilot.ingest import replace_table, season_label
@@ -161,7 +163,8 @@ def load_current_season(
     current = clean_season(gw, players_raw, teams_frame, season)
     validate_history(current)
 
-    # 3. Write table, log and view together: all of it is saved, or none of it.
+    # 3. Write table, log, view and feature table together: all of it is saved,
+    #    or none of it. The feature table is rebuilt because new matches change it.
     with duckdb.connect(str(db_path)) as con:
         con.begin()
         replace_table(con, "current_gw", current)
@@ -171,6 +174,7 @@ def load_current_season(
             [datetime.now(UTC), season, n_finished, len(current)],
         )
         refresh_all_gw_view(con)
+        build_features(con)
         con.commit()
 
     return CurrentSeasonSummary(
