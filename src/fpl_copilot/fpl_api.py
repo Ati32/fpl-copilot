@@ -44,3 +44,23 @@ def get_json(path: str) -> Any:
     response.raise_for_status()  # turn 4xx/5xx answers into a Python error
     time.sleep(POLITE_PAUSE_S)
     return response.json()
+
+
+def get_text(url: str, encoding: str = "utf-8") -> str:
+    """Download any file by full URL and return it as text.
+
+    Used for the historical CSV files on GitHub (see history.py). Same
+    session, timeout and polite pause as `get_json`.
+
+    Args:
+        url: Full address, e.g. "https://raw.githubusercontent.com/...csv".
+        encoding: How to turn the downloaded bytes into text. The vaastav
+            CSVs need "latin-1" (some player names have accents).
+
+    Raises:
+        requests.HTTPError: If the server answers with an error (e.g. 404).
+    """
+    response = _session.get(url, timeout=settings.request_timeout_s)
+    response.raise_for_status()
+    time.sleep(POLITE_PAUSE_S)
+    return response.content.decode(encoding)

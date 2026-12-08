@@ -5,10 +5,13 @@ What gets loaded (Phase 0):
     fixtures/          ->  fixtures
     entry/{team}/event/{gw}/picks/  ->  my_picks, my_gameweek  (current gameweek)
     (each run)         ->  refresh_log  (when we refreshed, and which gameweek)
+    (each run)         ->  player_snapshots, team_snapshots  (dated copies; see snapshots.py)
 
 Design choices, in plain words:
-- Reference tables (players, teams, ...) are REPLACED on every run: we only
-  need their latest state for now. Phase 1 adds dated snapshots.
+- Reference tables (players, teams, ...) are REPLACED on every run, so
+  they always show the latest state. The values that change over time
+  (price, ownership, injury news, team strength) are also copied into
+  dated snapshot tables, one snapshot per day (snapshots.py).
 - Your picks are stored PER GAMEWEEK: re-running replaces that gameweek's
   rows only, so earlier gameweeks pile up into your own history for free.
 - Columns that hold nested lists/dicts (e.g. per-match stats inside
@@ -35,6 +38,7 @@ import pandas as pd
 
 from fpl_copilot.config import settings
 from fpl_copilot.fpl_api import get_json
+from fpl_copilot.snapshots import save_bootstrap_snapshots
 
 log = logging.getLogger(__name__)
 
@@ -74,6 +78,15 @@ def current_gameweek(events: list[dict[str, Any]]) -> int | None:
         if event.get("is_current"):
             return int(event["id"])
     return None
+
+
+def season_label(events: list[dict[str, Any]]) -> str:
+    """Return the season label from the gameweek calendar, e.g. '2026-27'.
+
+    The first gameweek's deadline is in August of the season's start year.
+    """
+    year = int(events[0]["deadline_time"][:4])
+    return f"{year}-{(year + 1) % 100:02d}"
 
 
 def picks_frame(picks_json: dict[str, Any], gameweek: int) -> pd.DataFrame:
@@ -144,10 +157,11 @@ class IngestSummary:
     fixtures: int
     picks: int
     fetched_at: datetime
+    snapshot_rows: int = 0  # player rows saved to today's snapshot
 
 
 def run_ingest(db_path: Path | None = None, team_id: int | None = None) -> IngestSummary:
-    """Download the Phase 0 endpoints and save them into DuckDB.
+    """Download the Phase 0 endpoints, save them into DuckDB, and save today's snapshot.
 
     Args:
         db_path: DuckDB file to write. Defaults to `settings.db_path`.
@@ -198,6 +212,13 @@ def run_ingest(db_path: Path | None = None, team_id: int | None = None) -> Inges
             "(fetched_at TIMESTAMPTZ, gameweek INTEGER, team_id INTEGER)"
         )
         con.execute("INSERT INTO refresh_log VALUES (?, ?, ?)", [fetched_at, gameweek, team_id])
+        saved = save_bootstrap_snapshots(
+            con,
+            bootstrap,
+            season=season_label(bootstrap["events"]),
+            fetched_at=fetched_at,
+            gameweek=gameweek,
+        )
         con.commit()
 
     return IngestSummary(
@@ -206,6 +227,7 @@ def run_ingest(db_path: Path | None = None, team_id: int | None = None) -> Inges
         fixtures=len(tables["fixtures"]),
         picks=n_picks,
         fetched_at=fetched_at,
+        snapshot_rows=saved["player_snapshots"],
     )
 
 
@@ -215,5 +237,6 @@ if __name__ == "__main__":
     summary = run_ingest()
     print(
         f"Gameweek {summary.gameweek}: {summary.players} players, "
-        f"{summary.fixtures} fixtures, {summary.picks} picks -> {settings.db_path}"
+        f"{summary.fixtures} fixtures, {summary.picks} picks, "
+        f"{summary.snapshot_rows} player snapshot rows -> {settings.db_path}"
     )

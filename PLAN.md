@@ -32,7 +32,7 @@ costs nothing.
 
 | Layer | Choice | Why |
 |---|---|---|
-| Data | FPL public API only (`bootstrap-static`, `fixtures`, `element-summary/{id}`, `event/{gw}/live`, `entry/417642/...`). No community data source. | Free, official, and already proven in `ati_fpl_analysis/`. `element-summary` returns past-season totals per player (`history_past`), so history comes from the API itself. See "Data sources" below for what it does and doesn't cover. |
+| Data | **FPL public API** for the current season, your team and upcoming fixtures. **vaastav/Fantasy-Premier-League** (GitHub) for past seasons, downloaded once. | The API is free, official, and already proven in `ati_fpl_analysis/`, but it gives only season totals for past years. The vaastav repo has the same per-gameweek rows for every season since 2016-17, which gives a points model about 10× more training rows. Decision changed 2026-11-29 (was "FPL API only"). See "Data sources" below. |
 | Storage | **DuckDB**, a single file | SQL plus pandas, with no server to run. Fits analytics workloads. |
 | ML | scikit-learn, HistGradientBoosting (LightGBM optional), SHAP, PuLP | The supervised-learning skill covers most of this. |
 | App | **Streamlit** | Dashboards in pure Python with almost no front-end code. |
@@ -40,7 +40,37 @@ costs nothing.
 | Tracking | MLflow, run locally | Lets you compare model versions week over week. |
 | Tooling | git, `uv` or venv, pytest, ruff | Covered by the `software-engineering` and `git` sub-skills (ready), and python-testing later. |
 
-## Data sources: what the FPL API gives us
+## Data sources
+
+Two sources, each with its own job:
+
+| Source | Used for | Refreshed |
+|---|---|---|
+| FPL API | Current season (per gameweek), prices, your squad, upcoming fixtures | When you click "Update data" |
+| vaastav repo | Finished seasons 2016-17 to 2025-26 (per gameweek), for training | Once. Finished seasons never change, so it's downloaded once and kept in DuckDB. |
+
+The two use the same row structure (one row per player per match), so
+they stack into one table. Players are linked across seasons with `code`,
+FPL's stable player ID, which exists in both sources. The per-season `id`
+changes every year.
+
+### Historical data (vaastav repo): what each season has
+
+Measured on 2026-11-29. Each season has about 22–30k player-gameweek rows
+and 670–840 players.
+
+| Columns | Seasons | How we use them |
+|---|---|---|
+| Points, minutes, goals, assists, clean sheets, goals conceded, saves, bonus, BPS, ICT, cards, opponent, home/away, kickoff, price, ownership, transfers, final score | all (2016-17 onwards) | Core features and targets |
+| xG, xA, xGI, xGC, starts, FPL's own `xP` | 2022-23 onwards | xG/xA as **features** for the goals and assists model. `xP` is a benchmark to beat, never a feature. |
+| Tackles, clearances/blocks/interceptions, recoveries, `defensive_contribution` | 2016-17 to 2018-19, and 2025-26 onwards | DefCon model, **2025-26 onwards only** (see below) |
+| Team and position in the weekly file | 2020-21 onwards | Earlier seasons get them by joining `players_raw.csv` (team, position, `code`) and `master_team_list.csv` (team names) |
+
+Quirks to handle in the loader: the files need latin-1 encoding, 2019-20
+gameweeks run up to 47 (the COVID restart), and the scoring rules differ
+between seasons (DefCon points started in 2025-26).
+
+### Live data (FPL API)
 
 | Need | Endpoint | Granularity |
 |---|---|---|
@@ -51,20 +81,52 @@ costs nothing.
 | Everyone's stats for one gameweek | `event/{gw}/live/` | per gameweek, current season |
 | My squad, bank, transfers | `entry/417642/event/{gw}/picks/`, `.../history/`, `.../transfers/` | per gameweek |
 
-What this means for the model: per-gameweek training rows come from the
-current season only (about 700 players × gameweeks played so far, growing
-every week). Past seasons arrive as season totals, which work well as
-"prior" features: last season's points per 90 minutes, xG per 90, and minutes
-share. Each refresh also saves a dated snapshot, so we build our own
-gameweek-by-gameweek history (prices, ownership, our predictions) over time.
+The API's per-gameweek `history` covers the current season. Past seasons
+come from the vaastav repo instead of `history_past`. Each refresh also
+saves a dated snapshot, so we build our own gameweek-by-gameweek history
+of prices, ownership and our predictions over time.
+
+## Modelling decisions (agreed 2026-11-29)
+
+- **One model per scoring component, not one model for total points.**
+  Each component trains on the seasons where its data exists. The parts
+  are then combined with the *current* scoring rules. When FPL changes the
+  rules, we change the multipliers instead of retraining. Each prediction
+  splits into parts, e.g. "3.1 expected points, 1.2 of them from DefCon".
+- **DefCon is modelled from 2025-26 onwards only.** A player's DefCon hit
+  rate is very stable within a season. In 2025-26 (games with 60+ minutes)
+  the correlation between the first and second half of the season was
+  0.74 (MID 0.82, DEF 0.67), against 0.30 for goals. So a simple model on a
+  short history should work. Hit rates per full game: DEF 27%, MID 18%,
+  FWD 1%.
+- **Not used for DefCon** (parked, may revisit if the DefCon model turns out weak):
+  - the 2016-17 to 2018-19 defensive stats. They're too old: most of those
+    players have retired or changed level since.
+  - scraping 2019-20 to 2024-25 defensive stats from an external site.
+  - estimating old DefCon from BPS or influence.
+- **xG is kept as a feature.** It doesn't score points itself, but recent
+  xG predicts future goals better than recent goals do. Seasons before
+  2022-23 have no xG. The goals model uses it where it exists and falls back
+  to shots/threat-style features before that.
+- **No price in the points model.** Price changes meaning across eras and
+  after standout seasons. Centre-backs like Tarkowski were re-priced
+  upwards when DefCon arrived. Cole Palmer stayed expensive after one big
+  season that his later points didn't justify. The model predicts points
+  from performance only. Price is used afterwards, for points per million,
+  transfers and the budget. If the market misprices a player, they show
+  up as a value pick.
+- **Missing data:** tree models (HistGradientBoosting) can handle missing
+  values natively. Here, though, "missing" just means "older season", so
+  the per-component design is used instead of relying on that.
 
 ## Lessons from `ati_fpl_analysis/` (the earlier notebooks)
 
 - Proven: the endpoint list (`FPL-endpoints.csv`), a robust `load_data()`
   helper, and a loop over `element-summary` for all players (about 2,000
   season rows saved to `player_data.csv`).
-- Player `id` changes every season. `code` (`element_code` in `history_past`)
-  is the stable key across seasons, so join on it.
+- Player `id` changes every season. `code` (`element_code` in `history_past`,
+  `code` in vaastav's `players_raw.csv`) is the stable key across seasons,
+  so join on it.
 - Fix next time. A random `train_test_split` on season rows lets the model
   see the same player's other seasons, which leaks information; split by
   season or gameweek instead. The Ridge/Lasso loops picked the *lowest* R²
@@ -80,33 +142,109 @@ something visible in the app.
 | # | Phase | You build | Sub-skill to use | Skill status |
 |---|---|---|---|---|
 | 0 | Skeleton | A git repo (personal identity), project layout, `ingest.py` that loads the API (`bootstrap-static`, `fixtures`, your current-gameweek picks) into DuckDB, and a first Streamlit page showing your squad with an "Update data" button | git, software-engineering | ready |
-| 1 | Data layer | Per-player gameweek history and past-season totals from `element-summary` (cached, with polite rate limits), dated snapshots on each refresh, a feature table (form, minutes, xG/xA, fixture difficulty, home/away, price, last-season per-90 priors), and tests for ingestion | python_testing | to build |
-| 2 | **Points model** | Predict next-gameweek points (regression) and start probability (classification), with a time-based split by gameweek. The baseline is a player's last-5-gameweek average. | **supervised-learning** | ready |
-| 3 | Decisions | Expected points = predicted points × start probability. Add captain pick, best 1–2 transfers within budget and the 3-players-per-club limit (PuLP), and a plan for the next 3 gameweeks. | supervised-learning + best-practices | ready |
+| 1 | Data layer | (a) One-off load of the vaastav seasons 2016-17 to 2025-26 into DuckDB (`history.py`), cleaned to a single schema keyed on `code`. (b) Current-season gameweek rows from the API (`element-summary` or `event/{gw}/live`, cached, with polite rate limits) in the same schema. (c) Dated snapshots on each refresh. (d) A feature table built only from information known before each deadline: rolling minutes, goals, assists, xG/xA, DefCon count, bonus, team and opponent strength, home/away. (e) Tests for all of it. | python_testing | ready |
+| 2 | **Points model** | One model per scoring component (see "Phase 2 in detail"), with a time-based split. The baseline is a player's last-5-gameweek average points. | **supervised-learning** | ready |
+| 3 | Decisions | Combine the components into expected points with the current scoring rules. Add captain pick, best 1–2 transfers within budget and the 3-players-per-club limit (PuLP), points per million, and a plan for the next 3 gameweeks. | supervised-learning + best-practices | ready |
 | 4 | Explain | SHAP "why this player" waterfall plots, plus global feature importance in the dashboard | explainable_ai | to build |
 | 5 | Discover | Player archetypes (clustering on per-90 stats), a "similar but cheaper" search, and PCA maps | unsupervised_learning | to build |
 | 6 | Ask | A chat tab where Haiku answers questions like "best defenders under £5m for gameweeks 12–14" by calling tools that query DuckDB and the model | intro_to_llms, hugging_face, working_with_llama | to build |
 | 7 | Operate | One "Update recommendations" button: refresh data → retrain only if a new gameweek has finished → predict. No scheduler. Plus MLflow runs, a "predicted vs actual" page, and drift checks | ml_ops | to build |
 | 8 | Optional | A sequence model (PyTorch) on player gameweek histories, measured against the boosting model. It may well not beat boosting, and finding that out is part of the lesson. | deep_learning_pytorch, intermediate_deep_learning | to build |
 
+**Progress (2026-11-29):** Phase 0 done. Phase 1 started on branch
+`phase-1-data`: the python-testing sub-skill is built, and step (a), the
+historical load, is done (`history.py`, 253,509 rows across 10 seasons,
+validated). Step (b) is done: `current_season.py` loads this season into
+`current_gw` with the same columns, and the `all_gw` view stacks both.
+The load is skipped when no new match has finished.
+
+**Progress (2026-12-08):** Step (c) is done: `snapshots.py` adds
+`player_snapshots` (price, ownership, transfers, availability and news,
+form, FPL's `ep_next`, set-piece order) and `team_snapshots` (FPL strength
+ratings). They are keyed on (season, snapshot_date) with one snapshot per
+UTC day, and saved by every "Update data" refresh in the same transaction,
+so no extra API calls. The first snapshot was taken 2026-12-08 (GW14, 679
+players); there is no history before that date. Finding for step (d): in
+2026-27 the API sends `strength_attack/defence_*` as 0 and
+`strength_overall_*` only on a 1-5 scale, so the feature table should get
+team and opponent strength from our own results and xG, not from FPL's
+ratings.
+
+**Progress (2026-12-08, later):** Step (d) is done: `features.py` builds
+`features` (260,745 rows, one per player-match, 48 `x_` features plus
+`y_` targets per scoring component). Rolling windows count gameweeks,
+not matches, and stop one gameweek short, so double-gameweek matches
+never see each other. They run on one continuous gameweek scale across
+seasons. Families: player volume and points (last 5 and 10 gameweeks),
+per-90 rates (NULL under 90 minutes), DefCon and clean-sheet rates per
+60-minute match, and team/opponent goals and xG for and against over the
+last 10 gameweeks. The table is rebuilt after every current-season load.
+First checks (2023-24 on, Spearman): last-5 points vs points 0.69;
+attackers' xG per 90 vs goals 0.24 against goals per 90 0.18;
+DefCon hit rate 0.27. Tests for (c) and (d) are written (42 pass), so
+step (e) shrinks to the end-of-phase review: tag `phase-1-done`.
+Ideas parked for Phase 2: previous-season per-90 as a separate feature,
+shrinking per-90 rates for low-minute players instead of NULL, and
+prediction rows for upcoming fixtures (Phase 3).
+
+**Phase 1 review (2026-12-08).** 45 tests pass, coverage 84% (Phase 1
+modules 87-100%), the online source check passes, and no data or secrets
+are in git. An independent code review found one serious bug, now fixed:
+- *Fixed:* before 2020-21 a player's team came from players_raw, which
+  holds the team at season END. Players who moved in January were put in
+  their new club for earlier matches, so 2016-17 to 2019-20 had up to 58
+  "matches" per team instead of 38, and team/opponent features were wrong
+  for those seasons. The team is now read from the fixture itself; every
+  season has 38 matches per team.
+- *Fixed:* a new season would have silently replaced the old one in
+  `current_gw`. The load now stops with instructions if the finished season
+  isn't in `history_gw` yet (next due: August 2027).
+- *Fixed:* a refresh after a deadline overwrote that day's pre-deadline
+  snapshot. Snapshots are now one per day *and* gameweek.
+- *Fixed:* reloading history now rebuilds `features` too.
+- *Parked:* FPL's after-the-fact corrections (bonus, assists) are only
+  picked up at the next load with a new finished match (`--force` works
+  meanwhile). Prediction rows for upcoming fixtures, including a correct
+  double-gameweek count mid-gameweek, come in Phase 3. Team names differ
+  between vaastav and the API for some promoted clubs ("Hull" vs "Hull
+  City"); harmless while those seasons aren't back to back.
+
 **Build each sub-skill just before its phase.** This spreads the cost at
 about €1–1.5 per course, following the recipe in `ai_engineering_skill/`.
 
 ## Phase 2 in detail (first ML milestone)
 
-- **One row** is a (player, gameweek) pair. The **target** is the points
-  scored in gameweek t+1.
+- **One row** is a (player, gameweek) pair. Each component predicts that
+  player's outcome in the next gameweek.
+- **Components and their training data:**
+
+  | Component | Predicts | Trained on |
+  |---|---|---|
+  | Minutes | P(plays), P(60+ minutes) | all seasons |
+  | Goals | expected goals scored | all seasons; xG/xA features from 2022-23 |
+  | Assists | expected assists | all seasons; xG/xA features from 2022-23 |
+  | Clean sheets / goals conceded | per team, per fixture | all seasons |
+  | DefCon | P(hits 10 CBIT for DEF, 12 CBIRT for MID/FWD) | 2025-26 onwards |
+  | Bonus | expected bonus points | all seasons |
+  | Saves (GK) | expected saves | all seasons |
+
+  Expected points = appearance points from the minutes model plus, for each
+  component, its points per event × expected count (or probability), using
+  the current position-specific scoring rules.
 - **Features:** use only information known before the deadline. Examples:
-  rolling 3/5-gameweek points, minutes, xG, xA and bonus points; fixture
-  difficulty; home/away; price; ownership changes.
-- **Split:** train on current-season gameweeks before t (past seasons enter
-  as per-player prior features, not as rows), and validate with
-  `TimeSeriesSplit` by gameweek. Never shuffle. Early in a season there are
-  few rows, so expect the baseline to be hard to beat until about gameweek 8–10.
-- **Metrics:** MAE, plus **Spearman rank correlation** within each
-  position. FPL decisions are about ranking players, not exact points.
-- **Model ladder:** last-5 average baseline, then Ridge, then
-  HistGradientBoosting.
+  rolling minutes, goals, assists, xG, xA, DefCon counts and bonus points;
+  team and opponent strength; home/away. **No price** (see "Modelling decisions").
+- **Split:** by time, never shuffled. Train on earlier seasons and
+  gameweeks and validate on later ones (`TimeSeriesSplit` or a
+  season-by-season walk-forward). For DefCon this means: train on 2025-26
+  and validate on 2026-27 so far.
+- **Metrics:** MAE per component and for total expected points, plus
+  **Spearman rank correlation** within each position. FPL decisions are
+  about ranking players, not exact points. Also compare against FPL's
+  own `xP`.
+- **Model ladder:** the last-5 average baseline, then simple per-component
+  models (Poisson or logistic regression), then HistGradientBoosting where
+  it earns its place.
 - **Known challenge:** points are zero-inflated and noisy, because many
   players score 1–2. Expect modest R². Beating the baseline on rank
   correlation is the real goal.
