@@ -28,6 +28,9 @@ not run this yet, so run it after each gameweek finishes.
 Rebuild only the feature table (about 5 seconds):
 `uv run python -m fpl_copilot.features`
 
+Look inside the database in your browser (read-only; close it before
+running a loader): `uv run python -m fpl_copilot.db_ui`
+
 ## Develop
 
 ```powershell
@@ -49,6 +52,7 @@ uv run ruff format .             # auto-format
 | `src/fpl_copilot/current_season.py` | this season's matches (FPL API) → DuckDB `current_gw` |
 | `src/fpl_copilot/snapshots.py` | dated daily copies of prices, ownership, news, team strength |
 | `src/fpl_copilot/features.py` | `all_gw` → `features`: what was known before each deadline |
+| `src/fpl_copilot/db_ui.py` | opens the database in DuckDB's browser UI, read-only |
 | `src/fpl_copilot/queries.py` | SQL the app reads with |
 | `tests/` | pytest tests |
 | `data/` | the database (not in git) |
