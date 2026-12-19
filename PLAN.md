@@ -234,14 +234,39 @@ about €1–1.5 per course, following the recipe in `ai_engineering_skill/`.
 - **Features:** use only information known before the deadline. Examples:
   rolling minutes, goals, assists, xG, xA, DefCon counts and bonus points;
   team and opponent strength; home/away. **No price** (see "Modelling decisions").
-- **Split:** by time, never shuffled. Train on earlier seasons and
-  gameweeks and validate on later ones (`TimeSeriesSplit` or a
-  season-by-season walk-forward). For DefCon this means: train on 2025-26
-  and validate on 2026-27 so far.
+- **Split (agreed 2026-12-19):** by whole seasons, never shuffled.
+
+  | Part | Train on | Check on | Used for |
+  |---|---|---|---|
+  | Validation, round 1 | 2016-17 to 2022-23 | 2023-24 | every choice: features, model type, settings |
+  | Validation, round 2 | 2016-17 to 2023-24 | 2024-25 | the same; a change must help in both rounds |
+  | Test | 2016-17 to 2024-25 | 2025-26 | opened once, at the end of Phase 2 |
+  | Live check | 2016-17 to 2025-26 | 2026-27 so far, growing weekly | how the final model does this season |
+
+  2025-26 is the test season because it is the latest full season and the
+  first with DefCon, so its scoring rules match today's. Within a checked
+  season, features may use its earlier gameweeks (that is what you know at
+  the deadline), but the model is not retrained mid-season, which slightly
+  understates real-use accuracy. DefCon has only 2025-26 onwards: it trains
+  on 2025-26 GW1-25, validates on GW26-38, and is tested on 2026-27.
 - **Metrics:** MAE per component and for total expected points, plus
-  **Spearman rank correlation** within each position. FPL decisions are
-  about ranking players, not exact points. Also compare against FPL's
-  own `xP`.
+  **Spearman rank correlation** within each (gameweek, position), averaged
+  over gameweeks. FPL decisions are about ranking players, not exact
+  points. The rank score counts only players who played at least once in
+  the last 5 gameweeks, so easy-to-rank non-players don't flatter it.
+  Predictions are made per match and summed per gameweek.
+- **Baseline (last-5 average points), measured 2026-12-19** on
+  single-match gameweeks: MAE 1.0-1.2 and rank score 0.38-0.44 in every
+  season from 2020-21 to 2025-26 (about 0.40). That is the bar.
+- **Benchmark: FPL's `ep_next` from our own snapshots, not the history
+  `xP` (agreed 2026-12-19).** The vaastav `xP` (2020-21 to 2025-26; empty
+  for 2026-27) scores a rank of 0.66-0.72, far above any pre-deadline
+  forecast. Of the regular starters (60+ minutes in at least 4 of the last
+  5) who then did not play, 28-46% had `xP` = 0 (81% in 2025-26). That
+  suggests it was recorded after team news or after the match. It is kept
+  as a labelled reference only. The real benchmark is `ep_next` from
+  `player_snapshots`, saved before each deadline when "Update data" is
+  pressed (from GW14 of 2026-27).
 - **Model ladder:** the last-5 average baseline, then simple per-component
   models (Poisson or logistic regression), then HistGradientBoosting where
   it earns its place.

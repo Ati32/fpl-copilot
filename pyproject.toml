@@ -12,6 +12,7 @@ dependencies = [
     "duckdb>=1.1",     # single-file analytics database
     "pandas>=2.2",     # tables in Python; also what Streamlit displays
     "requests>=2.32",  # HTTP calls to the FPL API
+    "scikit-learn>=1.6",
     "streamlit>=1.40", # the web app
 ]
 
