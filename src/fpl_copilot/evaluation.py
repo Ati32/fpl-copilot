@@ -59,3 +59,26 @@ def split(
     train = df[(df["season"] >= FIRST_SEASON) & (df["season"] <= rnd.train_until)]
     check = df[df["season"] == rnd.check]
     return train, check
+
+
+def rank_score(rows: pd.DataFrame, predicted: pd.Series, actual: str) -> float:
+    """The plan's rank metric: Spearman within each (gameweek, position), averaged.
+
+    Predictions and outcomes are summed per player and gameweek first (a
+    double gameweek counts as one pick). Only players who played at least
+    once in the last 5 gameweeks count (`x_l5_played` > 0), so easy-to-rank
+    non-players don't flatter the score. Groups where every outcome is the
+    same (say, no goalkeeper scored) have no ranking to judge and are skipped.
+    """
+    t = rows[["season", "gw", "code", "position", "x_l5_played", actual]].copy()
+    t["pred"] = predicted
+    t = t[t["x_l5_played"].fillna(0) > 0]
+    per_gw = t.groupby(["season", "gw", "position", "code"], as_index=False)[["pred", actual]].sum()
+
+    def spearman(g: pd.DataFrame) -> float:
+        if g[actual].nunique() < 2 or g["pred"].nunique() < 2:
+            return float("nan")
+        return g["pred"].rank().corr(g[actual].rank())
+
+    scores = per_gw.groupby(["season", "gw", "position"]).apply(spearman, include_groups=False)
+    return float(scores.mean())

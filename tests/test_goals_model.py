@@ -1,0 +1,115 @@
+"""Tests for the goals model and the shared rank score (evaluation.py).
+
+Small made-up tables only: no database, no internet, about a second.
+"""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from fpl_copilot import goals_model as gm
+from fpl_copilot.evaluation import VALIDATION_ROUNDS, rank_score, split
+from fpl_copilot.minutes_model import prepare
+
+SEASONS = ["2016-17", "2021-22", "2022-23", "2023-24", "2024-25"]
+
+
+def fake_features(rows_per_season: int = 400, seed: int = 0) -> pd.DataFrame:
+    """Rows shaped like `features`: some players are better finishers than others."""
+    rng = np.random.default_rng(seed)
+    frames = []
+    for season in SEASONS:
+        n = rows_per_season
+        share = rng.uniform(0, 1, n)
+        talent = rng.uniform(0, 0.8, n)  # true goals per match when playing
+        df = pd.DataFrame(
+            {
+                "season": season,
+                "code": np.arange(n),
+                "fixture": 1,
+                "gw": rng.integers(1, 4, n),
+                "web_name": "p",
+                "position": rng.choice(["DEF", "MID", "FWD"], n),
+            }
+        )
+        for col in gm.minutes_model.VOLUME:
+            df[col] = share * (5 if "matches" in col else 90 if "minutes" in col else 1)
+        for col in gm.minutes_model.CONTEXT + gm.TEAM:
+            df[col] = rng.uniform(0, 2, n)
+        for col in gm.ATTACK:
+            df[col] = talent + rng.normal(0, 0.05, n)
+        if season < "2022-23":  # no xG/xA in older seasons
+            df[[c for c in gm.ATTACK if "_xg_" in c or "_xa_" in c]] = np.nan
+        df["y_played"] = (rng.uniform(0, 1, n) < share).astype(int)
+        df["y_played_60"] = df["y_played"]
+        df["y_goals"] = df["y_played"] * rng.poisson(talent)
+        frames.append(df)
+    return pd.concat(frames, ignore_index=True)
+
+
+@pytest.mark.parametrize("kind", ["poisson", "hgb"])
+def test_model_predicts_more_goals_for_better_finishers(kind):
+    df = prepare(fake_features())
+    train, check = split(df, VALIDATION_ROUNDS[1])
+    pred = gm.GoalsModel(kind).fit(train).predict_if_plays(check)
+    assert (pred >= 0).all()
+    talent = check["x_l5_goals_p90"]
+    assert np.corrcoef(pred, talent)[0, 1] > 0.5  # noise alone gives ~0
+
+
+def test_model_copes_with_missing_xg_in_old_seasons():
+    df = prepare(fake_features())
+    train, check = split(df, VALIDATION_ROUNDS[0])
+    assert train["x_l5_xg_p90"].isna().any()
+    pred = gm.GoalsModel("poisson").fit(train).predict_if_plays(check)
+    assert np.isfinite(pred).all()
+
+
+def test_expected_goals_is_zero_when_player_will_not_play():
+    out = gm.expected_goals(np.array([0.0, 0.5, 1.0]), np.array([0.4, 0.4, 0.4]))
+    assert out.tolist() == pytest.approx([0.0, 0.2, 0.4])
+
+
+def test_baseline_is_goals_per_match_and_zero_without_history():
+    rows = pd.DataFrame({"x_l5_goals_p90": [0.9, np.nan], "x_l5_minutes": [45.0, 0.0]})
+    assert gm.baseline_predict(rows).tolist() == pytest.approx([0.45, 0.0])
+
+
+# --- rank_score ------------------------------------------------------------------
+
+
+def rank_rows(pred, actual, played=None, position="MID", gw=1):
+    n = len(pred)
+    return pd.DataFrame(
+        {
+            "season": "2023-24",
+            "gw": gw,
+            "code": np.arange(n),
+            "position": position,
+            "x_l5_played": played if played is not None else [1.0] * n,
+            "y_goals": actual,
+            "pred": pred,
+        }
+    )
+
+
+def test_rank_score_is_one_for_a_perfect_order_and_minus_one_reversed():
+    t = rank_rows([0.1, 0.2, 0.3], [0, 1, 2])
+    assert rank_score(t, t["pred"], "y_goals") == pytest.approx(1.0)
+    assert rank_score(t, -t["pred"], "y_goals") == pytest.approx(-1.0)
+
+
+def test_rank_score_ignores_players_who_have_not_played_lately():
+    # The non-player (x_l5_played = 0) would break the perfect order.
+    t = rank_rows([0.1, 0.2, 0.3, 0.9], [0, 1, 2, 0], played=[1, 1, 1, 0])
+    assert rank_score(t, t["pred"], "y_goals") == pytest.approx(1.0)
+
+
+def test_rank_score_sums_a_double_gameweek_and_skips_flat_groups():
+    t = rank_rows([0.1, 0.2, 0.3], [0, 0, 1])
+    t.loc[3] = ["2023-24", 1, 0, "MID", 1.0, 2, 0.1]  # player 0's second match
+    flat = rank_rows([0.1, 0.2], [0, 0], position="DEF")  # nobody scored: skipped
+    both = pd.concat([t, flat], ignore_index=True)
+    # Player 0 now has 2 goals (top) but the lowest prediction (0.2 summed).
+    expected = pd.Series([0.2, 0.2, 0.3]).rank().corr(pd.Series([2, 0, 1]).rank())
+    assert rank_score(both, both["pred"], "y_goals") == pytest.approx(expected)

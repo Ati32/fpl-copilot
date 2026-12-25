@@ -274,6 +274,20 @@ about €1–1.5 per course, following the recipe in `ai_engineering_skill/`.
   players score 1–2. Expect modest R². Beating the baseline on rank
   correlation is the real goal.
 
+**Progress (2026-12-25):** Minutes model done (`minutes_model.py`):
+boosting beats logistic regression and the baseline and is well
+calibrated; last-gameweek features (`x_l1_*`) added. Goals model built
+(`goals_model.py`): expected goals = P(plays) from the minutes model ×
+E[goals | plays], Poisson loss. On both validation rounds, Poisson
+regression and boosting tie (rank 0.20-0.22, FWD 0.27-0.33, MID 0.22-0.24,
+deviance 0.18) and both beat the last-5 goals-per-match baseline (rank
+0.13-0.16, deviance 0.31); total goals predicted are within 1-7% of the
+actual totals. Dropping xG/xA changes nothing in the third decimal:
+threat/creativity and recent goals already carry that signal. xG stays in
+as decided. **Chosen: Poisson regression** (it ties with boosting and is
+simpler and already familiar). `rank_score` in `evaluation.py` is the shared rank metric for
+all components.
+
 ## Definition of done for the first usable version (end of phase 3)
 
 Before each deadline, open the app and see:
