@@ -287,6 +287,24 @@ threat/creativity and recent goals already carry that signal. xG stays in
 as decided. **Chosen: Poisson regression** (it ties with boosting and is
 simpler and already familiar). `rank_score` in `evaluation.py` is the shared rank metric for
 all components.
+Assists model built (`assists_model.py`) on the same machinery, now shared
+in `count_model.py` (saves can reuse it too). Poisson regression and
+boosting tie again (rank 0.18-0.19 vs 0.17-0.19, deviance 0.18); the
+baseline scores rank 0.10-0.11 and deviance 0.32-0.33. Both models predict
+~7% too many goals and assists in 2024-25 (1-3% in 2023-24): worth a
+look, e.g. at whether 2024-25 simply had fewer of both. **Chosen for
+assists: Poisson regression.**
+Clean-sheet / goals-conceded model built (`clean_sheet_model.py`): one
+per team per fixture, predicting lambda = expected goals conceded with a
+Poisson loss; P(clean sheet) = exp(-lambda), the "-1 per 2 conceded"
+penalty is E[floor(goals/2)] from the same lambda, and per player
+P(CS points) ~ P(60+) x P(team CS). New target `y_team_conceded` (the
+whole match's goals against) added to `features`. **Chosen: Poisson
+regression**, a clear win: deviance 1.12 vs 1.20-1.27, clean-sheet AUC
+0.63-0.66 vs baseline 0.56-0.57, player rank (GK/DEF/MID) 0.24-0.28 vs
+0.13-0.17; boosting is worse than the regression on this small team
+table. Clean sheets predicted / actual: 1.00 in 2024-25, 1.15 in the
+high-scoring 2023-24.
 
 ## Definition of done for the first usable version (end of phase 3)
 

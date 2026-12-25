@@ -195,3 +195,10 @@ def test_build_features_saves_table():
     con.register("all_gw", pd.DataFrame([row(1, 1), row(1, 2)]))
     build_features(con, source="all_gw")
     assert con.execute("SELECT count(*) FROM features").fetchone()[0] == 2
+
+
+def test_team_conceded_counts_the_whole_match_not_the_players_minutes():
+    # A sub on for the last 20 minutes was on the pitch for none of the 2 goals.
+    f = build([row(1, 1, minutes=20, opponent_score=2, goals_conceded=0)])
+    assert at(f, 1, 1).y_conceded == 0
+    assert at(f, 1, 1).y_team_conceded == 2

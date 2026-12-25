@@ -105,7 +105,10 @@ TARGETS = {
     "y_goals": "goals_scored",
     "y_assists": "assists",
     "y_clean_sheet": "clean_sheets",
-    "y_conceded": "goals_conceded",
+    "y_conceded": "goals_conceded",  # while the player was on the pitch
+    # The team's goals conceded in the whole match, for the per-team clean
+    # sheet model (y_conceded misses goals scored before/after a player's minutes).
+    "y_team_conceded": "opponent_score",
     "y_saves": "saves",
     "y_bonus": "bonus",
     "y_defcon_hit": "defcon_hit",

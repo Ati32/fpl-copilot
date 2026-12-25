@@ -1,4 +1,4 @@
-"""Tests for the goals model and the shared rank score (evaluation.py).
+"""Tests for the count models (goals, assists; count_model.py) and the rank score.
 
 Small made-up tables only: no database, no internet, about a second.
 """
@@ -7,6 +7,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from fpl_copilot import assists_model as am
+from fpl_copilot import count_model as cm
 from fpl_copilot import goals_model as gm
 from fpl_copilot.evaluation import VALIDATION_ROUNDS, rank_score, split
 from fpl_copilot.minutes_model import prepare
@@ -43,6 +45,7 @@ def fake_features(rows_per_season: int = 400, seed: int = 0) -> pd.DataFrame:
         df["y_played"] = (rng.uniform(0, 1, n) < share).astype(int)
         df["y_played_60"] = df["y_played"]
         df["y_goals"] = df["y_played"] * rng.poisson(talent)
+        df["y_assists"] = df["y_played"] * rng.poisson(talent / 2)
         frames.append(df)
     return pd.concat(frames, ignore_index=True)
 
@@ -73,6 +76,26 @@ def test_expected_goals_is_zero_when_player_will_not_play():
 def test_baseline_is_goals_per_match_and_zero_without_history():
     rows = pd.DataFrame({"x_l5_goals_p90": [0.9, np.nan], "x_l5_minutes": [45.0, 0.0]})
     assert gm.baseline_predict(rows).tolist() == pytest.approx([0.45, 0.0])
+
+
+def test_assists_model_learns_from_its_own_target():
+    df = prepare(fake_features())
+    train, check = split(df, VALIDATION_ROUNDS[1])
+    goals = gm.GoalsModel().fit(train).predict_if_plays(check)
+    assists = am.AssistsModel().fit(train).predict_if_plays(check)
+    # Fake assists are half of fake goals, so the assists model must predict less.
+    assert assists.mean() == pytest.approx(goals.mean() / 2, rel=0.25)
+
+
+def test_spec_reads_target_baseline_and_minutes_columns_but_not_derived_ones():
+    cols = am.SPEC.columns
+    assert {"y_assists", "x_l5_assists_p90", "y_played", "x_l5_minutes"} <= set(cols)
+    assert "x_new_player" not in cols  # made by prepare(), not in the table
+
+
+def test_unknown_model_kind_is_refused():
+    with pytest.raises(ValueError, match="unknown model kind"):
+        cm.CountModel(gm.SPEC, "forest")
 
 
 # --- rank_score ------------------------------------------------------------------
