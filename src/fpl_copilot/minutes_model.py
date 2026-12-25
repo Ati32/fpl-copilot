@@ -40,8 +40,10 @@ SEED = 42
 # How much the player has been playing. When the window holds no matches at
 # all (a new signing, or a promoted team's player), these are empty; we
 # fill them with 0 and set `x_new_player`, so the model can learn that
-# "no history" is different from "never plays".
+# "no history" is different from "never plays". The last-gameweek columns
+# are also empty after a blank gameweek; `x_l1_matches` = 0 tells that apart.
 VOLUME = [
+    "x_l1_matches", "x_l1_minutes", "x_l1_played_60",
     "x_l5_matches", "x_l5_minutes", "x_l5_played", "x_l5_played_60", "x_l5_points",
     "x_l10_matches", "x_l10_minutes", "x_l10_played", "x_l10_played_60", "x_l10_points",
 ]  # fmt: skip

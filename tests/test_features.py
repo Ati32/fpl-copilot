@@ -107,6 +107,32 @@ def test_new_season_sees_end_of_last_season_but_not_older_ones():
     assert first.x_l5_points == pytest.approx(6.0)
 
 
+def test_last_gameweek_sees_only_the_gameweek_before():
+    f = build([row(1, 1, minutes=90), row(1, 2, minutes=20), row(1, 3)])
+    third = at(f, 1, 3)
+    assert third.x_l1_matches == 1
+    assert third.x_l1_minutes == pytest.approx(20.0)  # gw2 only, not gw1's 90
+    assert third.x_l1_played_60 == 0
+
+
+def test_last_gameweek_after_a_blank_or_a_double():
+    blank = build([row(1, 1), row(1, 3)])  # the team had no match in gw2
+    after_blank = at(blank, 1, 3)
+    assert after_blank.x_l1_matches == 0
+    assert pd.isna(after_blank.x_l1_minutes)
+
+    rows = [row(1, 1, fixture=10, minutes=90), row(1, 1, fixture=11, minutes=30), row(1, 2)]
+    after_double = at(build(rows), 1, 2)
+    assert after_double.x_l1_matches == 2
+    assert after_double.x_l1_minutes == pytest.approx(60.0)  # (90 + 30) / 2
+    assert after_double.x_l1_played_60 == pytest.approx(0.5)
+
+
+def test_last_gameweek_of_a_new_season_is_last_seasons_gw38():
+    rows = [row(1, 38, season_start=2024, minutes=90), row(1, 1, season_start=2025)]
+    assert at(build(rows), 1, 1).x_l1_minutes == pytest.approx(90.0)
+
+
 # --- Rates and component definitions ----------------------------------------------
 
 

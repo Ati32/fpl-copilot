@@ -29,6 +29,11 @@ Gameweeks are numbered on one continuous scale across seasons
 Feature families (window lengths in PLAYER_WINDOWS and TEAM_WINDOW):
 - Player volume: average minutes, share of matches played / with 60+ minutes,
   average points (the plan's "last-5 average" baseline is `x_l5_points`).
+- Last gameweek only: matches, average minutes and share with 60+ minutes in
+  the gameweek just before this one (`x_l1_*`). "Played 90 last week" is the
+  sharpest pre-deadline sign of a start; it is diluted in the 5/10 averages.
+  60+ minutes stands in for "started", which the data has only from 2022-23.
+  In a blank gameweek `x_l1_matches` is 0 and the other two are empty.
 - Player per-90 rates: goals, assists, xG, xA, threat, creativity, bonus,
   BPS, saves, goals conceded, DefCon actions. NULL when the window holds
   fewer than 90 minutes, because one goal in a 10-minute cameo is not a
@@ -58,6 +63,8 @@ log = logging.getLogger(__name__)
 
 PLAYER_WINDOWS = (5, 10)  # gameweeks; 5 = recent form, 10 = steadier level
 TEAM_WINDOW = 10  # team strength moves slowly, so a longer window
+# Volume columns also kept for the last gameweek alone (window `w1`).
+LAST_GW = {"minutes": "minutes", "played_60": "played_60"}
 
 # DefCon points need this many defensive actions in one match (2025-26 rules):
 # defenders 10 CBIT, midfielders and forwards 12 CBIRT. Goalkeepers can't earn them.
@@ -136,6 +143,13 @@ def player_window_columns(n: int) -> list[str]:
     return cols
 
 
+def last_gameweek_columns() -> list[str]:
+    """SELECT expressions for the gameweek just before this one (window `w1`)."""
+    cols = ["COUNT(*) OVER w1 AS x_l1_matches"]
+    cols += [f"AVG({src}) OVER w1 AS x_l1_{name}" for name, src in LAST_GW.items()]
+    return cols
+
+
 def window_clause(partition: str, n: int, name: str) -> str:
     """A named window covering the `n` gameweeks before the current one."""
     return (
@@ -150,8 +164,10 @@ def features_sql(source: str = "all_gw") -> str:
         f"WHEN position = '{pos}' THEN CAST(defensive_contribution >= {n} AS INTEGER)"
         for pos, n in DEFCON_THRESHOLD.items()
     )
-    player_cols = ",\n        ".join(c for n in PLAYER_WINDOWS for c in player_window_columns(n))
-    player_windows = ", ".join(window_clause("code", n, f"w{n}") for n in PLAYER_WINDOWS)
+    player_cols = ",\n        ".join(
+        [*last_gameweek_columns(), *(c for n in PLAYER_WINDOWS for c in player_window_columns(n))]
+    )
+    player_windows = ", ".join(window_clause("code", n, f"w{n}") for n in (1, *PLAYER_WINDOWS))
     team_stats = ["gf", "ga", "xg_for", "xg_against", "clean_sheet"]
     team_cols = ", ".join(f"AVG({s}) OVER wt AS {s}" for s in team_stats)
     side_cols = ",\n        ".join(
