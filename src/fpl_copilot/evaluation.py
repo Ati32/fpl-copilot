@@ -82,3 +82,19 @@ def rank_score(rows: pd.DataFrame, predicted: pd.Series, actual: str) -> float:
 
     scores = per_gw.groupby(["season", "gw", "position"]).apply(spearman, include_groups=False)
     return float(scores.mean())
+
+
+# DefCon points exist only from 2025-26, so the DefCon model has its own split
+# (PLAN.md): train on 2025-26 up to DEFCON_TRAIN_UNTIL_GW, check on the rest of
+# that season, and test on 2026-27 (the live season) at the end of Phase 2.
+DEFCON_SEASON = "2025-26"
+DEFCON_TRAIN_UNTIL_GW = 25
+
+
+def defcon_split(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return (train, check) for DefCon: 2025-26 GW1-25 vs GW26-38."""
+    season = df[df["season"] == DEFCON_SEASON]
+    return (
+        season[season["gw"] <= DEFCON_TRAIN_UNTIL_GW],
+        season[season["gw"] > DEFCON_TRAIN_UNTIL_GW],
+    )

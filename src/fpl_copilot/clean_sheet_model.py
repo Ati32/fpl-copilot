@@ -45,7 +45,6 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from scipy.stats import poisson
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.impute import SimpleImputer
@@ -54,7 +53,7 @@ from sklearn.metrics import brier_score_loss, mean_poisson_deviance, roc_auc_sco
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-from fpl_copilot import minutes_model
+from fpl_copilot import count_model, minutes_model
 from fpl_copilot.evaluation import VALIDATION_ROUNDS, Round, load_features, rank_score, split
 
 SEED = 42
@@ -131,16 +130,9 @@ def p_clean_sheet(lam: np.ndarray) -> np.ndarray:
     return np.exp(-np.asarray(lam))
 
 
-def expected_conceded_penalty(lam: np.ndarray, max_goals: int = 15) -> np.ndarray:
-    """E[floor(goals / 2)]: the expected number of "-1 per 2 conceded" deductions.
-
-    Summed over the Poisson probabilities of 0..max_goals goals; beyond 15
-    the probability is negligible for any real lambda.
-    """
-    lam = np.asarray(lam, dtype=float)
-    k = np.arange(max_goals + 1)
-    probs = poisson.pmf(k[None, :], lam[:, None])
-    return probs @ (k // 2)
+def expected_conceded_penalty(lam: np.ndarray) -> np.ndarray:
+    """E[floor(goals / 2)]: the expected number of "-1 per 2 conceded" deductions."""
+    return count_model.expected_floor_div(lam, 2)
 
 
 def baseline_lambda(teams: pd.DataFrame, train_teams: pd.DataFrame) -> np.ndarray:

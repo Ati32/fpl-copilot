@@ -305,6 +305,25 @@ regression**, a clear win: deviance 1.12 vs 1.20-1.27, clean-sheet AUC
 0.13-0.17; boosting is worse than the regression on this small team
 table. Clean sheets predicted / actual: 1.00 in 2024-25, 1.15 in the
 high-scoring 2023-24.
+Saves (`saves_model.py`, goalkeepers only, on `count_model.py`): **Poisson
+regression** (rank 0.50 vs baseline 0.36-0.44; better than boosting in
+2023-24, level in 2024-25). Save points (1 per 3) use E[floor(saves/3)]
+under the Poisson shape (`count_model.expected_floor_div`), and come out
+right: predicted / actual 0.99 and 1.06.
+DefCon (`defcon_model.py`, outfield only; own split
+`evaluation.defcon_split`: 2025-26 GW1-25 vs GW26-38): P(plays) x P(hit |
+plays). Both models beat the baseline on Brier (0.039 vs 0.044) and AUC
+(0.90 vs 0.79) and edge it on rank (DEF + MID 0.31 vs 0.30; forwards are
+left out of the rank, with hits in only 5 gameweeks). Logistic regression
+and boosting tie; **chosen: logistic regression** (simpler, little data).
+Both predict 10-16% too many hits, all of it in P(hit | plays): watch on
+2026-27.
+Bonus (`bonus_model.py`, on `count_model.py`): **Poisson regression**
+(rank 0.21 vs boosting 0.19-0.20 and baseline 0.11-0.14; total within 1%).
+DefCon actions are left out of its features: they exist only from
+2025-26, so they are empty in both validation rounds.
+**All seven components now have a chosen model.** Next: the Phase 2
+summary, then the test season.
 
 ## Definition of done for the first usable version (end of phase 3)
 

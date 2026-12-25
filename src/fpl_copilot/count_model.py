@@ -37,6 +37,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
+from scipy.stats import poisson
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.impute import SimpleImputer
@@ -60,6 +61,10 @@ class Spec:
     target: str  # e.g. "y_goals"
     numeric: tuple[str, ...]  # feature columns (after minutes_model.prepare)
     baseline_p90: str  # last-5 per-90 rate the baseline uses, e.g. "x_l5_goals_p90"
+    # Which players the component is for (saves: goalkeepers only), and the
+    # positions to report a separate rank score for.
+    positions: tuple[str, ...] = ("GK", "DEF", "MID", "FWD")
+    rank_positions: tuple[str, ...] = ("DEF", "MID", "FWD")
 
     @property
     def columns(self) -> list[str]:
@@ -122,6 +127,19 @@ def expected_count(p_play: pd.Series | np.ndarray, if_plays: np.ndarray) -> np.n
     return np.asarray(p_play) * np.asarray(if_plays)
 
 
+def expected_floor_div(lam: np.ndarray, n: int, max_count: int = 40) -> np.ndarray:
+    """E[floor(count / n)] when the count is Poisson with mean `lam`.
+
+    FPL scores some counts in steps: 1 point per 3 saves, -1 per 2 goals
+    conceded. The expected number of steps is not lam / n (that would give
+    a third of a point for a single save), so it is summed over the Poisson
+    probabilities of 0..max_count; beyond 40 they are negligible here.
+    """
+    lam = np.asarray(lam, dtype=float)
+    k = np.arange(max_count + 1)
+    return poisson.pmf(k[None, :], lam[:, None]) @ (k // n)
+
+
 def baseline_predict(spec: Spec, rows: pd.DataFrame) -> np.ndarray:
     """Per-match count over the last 5 gameweeks; 0 when there is no history.
 
@@ -145,7 +163,7 @@ def score(spec: Spec, rows: pd.DataFrame, pred: np.ndarray) -> dict[str, float]:
     - Ratio: total predicted / total actual. 1.0 means the model expects as
       many as there were.
     - Rank: the plan's Spearman score within (gameweek, position), overall
-      and for DEF, MID and FWD separately.
+      and for each of `spec.rank_positions` separately.
     """
     y = rows[spec.target].to_numpy()
     gap = y - pred
@@ -158,7 +176,7 @@ def score(spec: Spec, rows: pd.DataFrame, pred: np.ndarray) -> dict[str, float]:
         "rank": rank_score(rows, s, spec.target),
         **{
             f"rank_{pos}": rank_score(rows[rows["position"] == pos], s, spec.target)
-            for pos in ("DEF", "MID", "FWD")
+            for pos in spec.rank_positions
         },
     }
 
@@ -183,7 +201,7 @@ def validate(
     """Score every candidate on each round; one row per (round, model)."""
     results = []
     for rnd in rounds:
-        train, check = split(df, rnd)
+        train, check = split(df[df["position"].isin(spec.positions)], rnd)
         for name, pred in candidates(spec, train, check).items():
             results.append({"check": rnd.check, "model": name, **score(spec, check, pred)})
     return pd.DataFrame(results)
